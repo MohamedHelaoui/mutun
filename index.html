@@ -5,6 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>حفظ المتون</title>
 <meta name="theme-color" content="#123d2a">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" type="image/png" href="icons/favicon.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="حفظ المتون">
 <script>(function(){var m;try{m=localStorage.getItem("zit-theme")}catch(e){}if(m!=="light"&&m!=="dark")m="auto";var d=m==="dark"||(m==="auto"&&window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.setAttribute("data-theme",d?"dark":"light");})();</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Reem+Kufi:wght@500;600;700&family=Readex+Pro:wght@300;400;500;600&display=swap" rel="stylesheet">
@@ -647,7 +653,9 @@ function renderLib(){
     <label class="note">المحفوظ القديم يتعاود الكل في:</label>
     <select id="cyc" class="sel">${[3,5,7,10,14,20,30].map(n=>`<option value="${n}"${n===S.cycle?" selected":""}>${n} أيام</option>`).join("")}</select>
     <div class="row"><button class="btn ghost" id="bk">نسخة احتياطية</button><button class="btn ghost" id="addAny">+ زيد نص جديد</button></div>
-    ${showBk?`<p class="note" style="margin:8px 0 2px">انسخ هذا النص وخبّيه (فيه الحفظ والبرنامج والنصوص اللي زدتها). باش ترجعو، الصقو هنا واضغط «استرجع».</p>
+    ${appCard()}
+    ${showBk?`<div class="row"><button class="btn" id="bkFile">نزّل ملف النسخة</button><label class="btn ghost" style="cursor:pointer">استرجع من ملف<input type="file" id="bkIn" accept=".json,application/json" hidden></label></div>
+    <p class="note" style="margin:8px 0 2px">ولّا انسخ هذا النص وخبّيه (فيه الحفظ والبرنامج والنصوص اللي زدتها). باش ترجعو، الصقو هنا واضغط «استرجع».</p>
     <textarea id="bkT" class="sel" rows="5">${esc(JSON.stringify(S))}</textarea>
     <div class="row"><button class="btn" id="bkCopy">انسخ</button><button class="btn ghost" id="bkLoad">استرجع</button></div><div id="bkO" class="note"></div>`:""}
   </div>`;
@@ -669,7 +677,11 @@ function renderLib(){
   $("#cyc").onchange=e=>{S.cycle=+e.target.value;save();};wireReveal(el,renderLib);
   $("#bk").onclick=()=>{showBk=!showBk;renderLib();};
   $("#addAny").onclick=()=>{addFor={cat:"shiir"};renderLib();};
-  if(showBk){$("#bkCopy").onclick=()=>{const t=$("#bkT");t.select();try{navigator.clipboard.writeText(t.value).then(()=>{$("#bkO").textContent="تنسخ ✓";},()=>{document.execCommand("copy");$("#bkO").textContent="تنسخ ✓";});}catch(e){document.execCommand("copy");}};
+  wireApp();
+  if(showBk){
+    $("#bkFile").onclick=()=>{try{const b=new Blob([JSON.stringify(S)],{type:"application/json"});const a=document.createElement("a");a.href=URL.createObjectURL(b);a.download="mutun-backup-"+TODAY()+".json";document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},500);S.lastBk=TODAY();save();$("#bkO").textContent="تنزّل الملف ✓ (في Downloads)";}catch(e){$("#bkO").textContent="ما نجّمش ينزّل الملف هنا — استعمل «انسخ».";}};
+    $("#bkIn").onchange=e=>{const f=e.target.files[0];if(!f)return;f.text().then(t=>{$("#bkT").value=t;$("#bkLoad").click();});};
+    $("#bkCopy").onclick=()=>{const t=$("#bkT");t.select();try{navigator.clipboard.writeText(t.value).then(()=>{$("#bkO").textContent="تنسخ ✓";},()=>{document.execCommand("copy");$("#bkO").textContent="تنسخ ✓";});}catch(e){document.execCommand("copy");}};
     $("#bkLoad").onclick=()=>{try{const o=JSON.parse($("#bkT").value);if(!o||typeof o!=="object"||!o.k)throw 0;S=Object.assign({k:{},prog:{},log:{},rev:{},rp:{},half:{},rest:[0],cycle:7,cur:"ibnashir",custom:[],cnt:0,cntT:10},o);Object.keys(UC).forEach(k=>delete UC[k]);save();showBk=false;renderLib();}catch(e){$("#bkO").textContent="النص هذا موش نسخة صحيحة.";}};}
 }
 
@@ -700,6 +712,25 @@ let fitQ=0;const queueFit=()=>{if(fitQ)return;fitQ=requestAnimationFrame(()=>{fi
 new MutationObserver(m=>{if(m.some(r=>r.addedNodes.length))queueFit();}).observe(document.querySelector(".wrap"),{childList:true,subtree:true});
 let lastW=0;const ro=new ResizeObserver(()=>{const w=document.querySelector(".wrap").clientWidth;if(w!==lastW){lastW=w;queueFit();}});ro.observe(document.querySelector(".wrap"));
 try{document.fonts.ready.then(queueFit);}catch(e){}
+/* ---------- تطبيق على التليفون (PWA) ---------- */
+let installEv=null,persisted=null;
+const standalone=()=>matchMedia("(display-mode: standalone)").matches||navigator.standalone===true;
+window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();installEv=e;if(tab==="lib")renderLib();});
+window.addEventListener("appinstalled",()=>{installEv=null;if(tab==="lib")renderLib();});
+try{if("serviceWorker" in navigator&&/^https?:$/.test(location.protocol))navigator.serviceWorker.register("sw.js").catch(()=>{});}catch(e){}
+try{if(navigator.storage&&navigator.storage.persisted)navigator.storage.persisted().then(p=>{persisted=p;if(!p&&navigator.storage.persist)navigator.storage.persist().then(q=>{persisted=q;});});}catch(e){}
+function appCard(){
+  const inst=standalone();
+  return `<div class="note" style="margin-top:12px;border-top:1px dashed var(--line);padding-top:10px">
+    <b>الـapp على التليفون:</b> ${inst?"منزّلة ✓":installEv?"":"من Edge: اضغط ⋯ تحت ← «أضف إلى الهاتف» (Add to phone)."}
+    ${!inst&&installEv?`<div class="row" style="margin-top:6px"><button class="btn" id="instB">نزّل الـapp على التليفون</button></div>`:""}
+    <div style="margin-top:4px">الحفظ: ${persisted?"محمي على التليفون ✓ (المتصفح ما يفسخوش وحدو)":`يتسجّل على التليفون${persisted===false?` — <button class="chip" id="persB">احميه</button>`:""}`}</div>
+    ${S.lastBk?`<div>آخر نسخة احتياطية: ${fmt(S.lastBk)}</div>`:""}</div>`;
+}
+function wireApp(){
+  const ib=$("#instB");if(ib)ib.onclick=()=>{installEv.prompt();installEv.userChoice.finally(()=>{installEv=null;renderLib();});};
+  const pb=$("#persB");if(pb)pb.onclick=()=>{try{navigator.storage.persist().then(q=>{persisted=q;renderLib();});}catch(e){}};
+}
 /* ---------- المظهر ---------- */
 (function(){
   const ico={auto:'<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 0 0 17z" fill="currentColor" stroke="none"/>',
