@@ -256,6 +256,9 @@ kbd{display:inline-block;min-width:20px;padding:0 5px;border:1px solid var(--lin
 .repc .rpb{height:6px;background:var(--indigo-soft);border-radius:6px;overflow:hidden}.repc .rpb i{display:block;height:100%;background:linear-gradient(90deg,var(--gold-leaf),var(--gold));transition:width .25s}
 .repc .rpt{width:auto;margin:0;padding:6px 8px}.repc .rp0{padding:8px 10px;min-height:44px}.repc .rp1{min-width:64px;min-height:44px;font-size:17px}
 .repc.done{border-color:var(--green);background:var(--green-soft)}.repc.done .rpb i{background:var(--green)}
+.amt{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:2px 0 4px;flex-wrap:wrap}
+.amtb{display:flex;gap:6px}.amtb .btn{min-width:44px;min-height:40px;padding:4px 0;font-size:20px;line-height:1}
+.amtb .btn[disabled]{opacity:.35;cursor:default}
 </style>
 </head>
 <body>
@@ -669,6 +672,9 @@ function eta(m){const left=rangeU(m).filter(x=>!known(x.id)).length;if(!left)ret
   while(guard++<3000){if(!S.rest.includes(pd(d).getDay())){need--;if(need<=0)break;}d=addD(d,1);}return "تكمّل تقريبًا "+fmt(d)+" "+pd(d).getFullYear();}
 function streak(){let d=TODAY(),n=0;const ok=x=>{const L=S.log[x];return S.rev[x]||(L&&Object.keys(L).some(k=>k[0]!=="_"&&L[k].done));};
   if(!ok(d))d=addD(d,-1);while(ok(d)){n++;d=addD(d,-1);}return n;}
+// الورد الجديد: نزيد ولّا ننقّص اليوم برك (البرنامج يقعد كيما هو)
+function nextFor(m,E){const inN=new Set(E.n);const U=rangeU(m);const lastN=E.n.length?Math.max(...E.n.map(id=>+id.split(":")[1])):0;
+  return U.find(x=>!inN.has(x.id)&&!known(x.id)&&x.n>lastN)||U.find(x=>!inN.has(x.id)&&!known(x.id));}
 function repBox(m,E){const t=repOf(m),n=E.rep||0,ok=n>=t;
   return `<div class="repc${ok?" done":""}" data-k="${m.key}"><div class="rpl"><span class="note">التكرار</span><b class="rpn">${n}<small> / ${t}</small></b></div>
     <div class="rpb"><i style="width:${Math.min(100,100*n/t)}%"></i></div>
@@ -704,6 +710,8 @@ function renderToday(){
       const tag=E.step?`${U2(m)} ${vs[0].n} · النهار ${E.step} من 2`:`${vs[0].n}${vs.length>1?" – "+vs[vs.length-1].n:""}`;
       return `<div class="card wcard"><div class="whead"><span class="wt">${esc(m.name)}</span><span class="pill">${tag}</span></div>
       ${E.step?`<p class="note" style="margin:0 0 4px">${E.step===1?"اليوم احفظ النص، وغدوة ثبّتو.":"اليوم ثبّت اللي حفظتو البارح."}</p>`:""}
+      <div class="amt"><span class="note">ورد اليوم: <b>${vs.length}</b> ${vs.length===1?U1(m):(m.prose?(m.unit==="حديث"?"أحاديث":"نصوص"):"أبيات")}${E.adj?` <span class="pill">البرنامج: ${prog(m).per<1?"واحد كل نهارين":prog(m).per}</span>`:""}</span>
+        <span class="amtb"><button class="btn ghost am" data-k="${m.key}" data-d="-1" aria-label="نقّص ${U1(m)}"${vs.length<=1?" disabled":""}>−</button><button class="btn ghost am" data-k="${m.key}" data-d="1" aria-label="زيد ${U1(m)}"${nextFor(m,E)?"":" disabled"}>+</button></span></div>
       ${vs.map(x=>unitHTML(m,x,{ctx:true})).join("")}
       ${repOf(m)?repBox(m,E):`<button class="lnk repOn" data-k="${m.key}" style="margin:6px 0 0">+ زيد عدّاد تكرار</button>`}
       <button class="btn wide${E.done?" ok":""} dn" data-k="${m.key}">${E.done?"✓ كمّلت ورد "+esc(m.name):"حفظت ورد "+esc(m.name)}</button></div>`;}).join("")
@@ -739,6 +747,10 @@ function renderToday(){
     else E.n.forEach(id=>{if(E.done){if(!S.k[id])S.k[id]=D;}else if(S.k[id]===D)delete S.k[id];});
     if(E.step===2&&E.done)delete S.half[m.key];
     save();renderToday();});
+  $$(".am",el).forEach(b=>b.onclick=()=>{const m=getM(b.dataset.k),E=L[m.key];
+    if(+b.dataset.d>0){const x=nextFor(m,E);if(!x)return;if(E.step){if(E.step===1)delete S.half[m.key];delete E.step;}E.n.push(x.id);E.done=false;}
+    else if(E.n.length>1){const id=E.n.pop();if(S.k[id]===D)delete S.k[id];}
+    E.adj=true;save();renderToday();});
   $$(".repc",el).forEach(box=>{const m=getM(box.dataset.k),E=L[m.key];
     const upd=()=>{const t=repOf(m),n=E.rep||0;box.querySelector(".rpn").innerHTML=`${n}<small> / ${t}</small>`;box.querySelector(".rpb i").style.width=Math.min(100,100*n/t)+"%";
       const was=box.classList.contains("done");box.classList.toggle("done",n>=t);if(n>=t&&!was)toast("كمّلت "+t+" مرة ✓ — "+m.name);};
