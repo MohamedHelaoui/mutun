@@ -248,6 +248,9 @@ input.sel{margin-bottom:4px}
  .bayt{font-size:25px}
  #lib,#tasmi{max-width:860px}
 }
+.bayt.cur{background:var(--gold-soft);box-shadow:0 0 0 2px var(--gold-leaf) inset;border-radius:10px}
+kbd{display:inline-block;min-width:20px;padding:0 5px;border:1px solid var(--line);border-bottom-width:2px;border-radius:6px;background:var(--card);font:500 12px "Readex Pro",sans-serif;text-align:center;color:var(--ink)}
+.keys{line-height:2}
 </style>
 </head>
 <body>
@@ -382,27 +385,62 @@ function unitHTML(m,x,o={}){
 }
 // المجموعات اللي تظهر بالترتيب: الصدر ثم العجز، ولّا أجزاء الحديث
 const groupsOf=bt=>$$(".sh,.aj,.pp",bt);
+// ---------- الإظهار جزء بجزء (بالضغط ولّا بالأسهم) ----------
+const maskGroups=bt=>groupsOf(bt).map(g=>$$(".w.h",g)).filter(a=>a.length);
+function revealNext(bt){   // يظهر الجزء الجاي؛ يرجّع false كان ما بقى شي مخبّي
+  if(bt.classList.contains("pv")){
+    if(!bt.classList.contains("hid"))return false;
+    const gs=groupsOf(bt),un=gs.filter(g=>!g.classList.contains("on"));
+    if(S.reveal==="full"||un.length<=1){gs.forEach(g=>g.classList.add("on"));bt.classList.remove("hid");}else un[0].classList.add("on");
+    return true;}
+  const gs=maskGroups(bt);const next=gs.find(a=>a.some(x=>!x.classList.contains("r")));
+  if(!next)return false;
+  (S.reveal==="full"?gs.flat():next).forEach(x=>x.classList.add("r"));return true;
+}
+function hideLast(bt){     // يخبّي آخر جزء ظاهر؛ يرجّع false كان ما فمّاش
+  if(bt.classList.contains("pv")){
+    const on=groupsOf(bt).filter(g=>g.classList.contains("on"));if(!on.length)return false;
+    if(S.reveal==="full")on.forEach(g=>g.classList.remove("on"));else on[on.length-1].classList.remove("on");
+    bt.classList.add("hid");return true;}
+  const gs=maskGroups(bt).filter(a=>a.some(x=>x.classList.contains("r")));if(!gs.length)return false;
+  (S.reveal==="full"?gs.flat():gs[gs.length-1]).forEach(x=>x.classList.remove("r"));return true;
+}
+function hideAll(bt){if(bt.classList.contains("pv")){groupsOf(bt).forEach(g=>g.classList.remove("on"));bt.classList.add("hid");}else maskGroups(bt).flat().forEach(x=>x.classList.remove("r"));}
+let curBt=null;
+function setCur(bt,scroll){if(curBt&&curBt!==bt)curBt.classList.remove("cur");curBt=bt;if(!bt)return;bt.classList.add("cur");
+  if(scroll){const r=bt.getBoundingClientRect(),top=70,bot=innerHeight-(innerWidth<1000?190:40);if(r.top<top||r.bottom>bot)bt.scrollIntoView({block:"center",behavior:"smooth"});}}
+const hasHidden=bt=>bt.classList.contains("pv")||bt.querySelector(".w.h");
+function keyList(){const sec=$("#"+tab);if(!sec||sec.hidden)return [];return $$(".bayt",sec).filter(bt=>bt.offsetParent&&hasHidden(bt));}
+document.addEventListener("keydown",e=>{
+  if(e.altKey||e.ctrlKey||e.metaKey)return;
+  if(!["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"," "].includes(e.key))return;
+  const t=e.target;if(t&&(/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)||t.isContentEditable))return;
+  if($("#auth"))return;
+  const L=keyList();if(!L.length)return;
+  e.preventDefault();
+  let i=curBt&&curBt.isConnected?L.indexOf(curBt):-1;
+  if(i<0){i=L.findIndex(bt=>bt.getBoundingClientRect().bottom>80);if(i<0)i=0;setCur(L[i],true);if(e.key==="ArrowDown"||e.key==="ArrowUp")return;}
+  const bt=L[i],go_=j=>{if(j>=0&&j<L.length)setCur(L[j],true);};
+  // في العربية «القدّام» على اليسار: ← (ولّا المسافة) تظهر، → تخبّي
+  if(e.key==="ArrowLeft"||e.key===" "){if(!revealNext(bt))go_(i+1);}
+  else if(e.key==="ArrowRight"){if(!hideLast(bt))go_(i-1);}
+  else if(e.key==="ArrowDown")go_(i+1);
+  else if(e.key==="ArrowUp")go_(i-1);
+});
+
 function wireUnits(el,rerender,light){
   $$(".kn",el).forEach(b=>b.onclick=e=>{e.stopPropagation();const id=b.dataset.id;if(S.k[id])delete S.k[id];else S.k[id]=TODAY();save();
     if(light){const k=!!S.k[id];b.setAttribute("aria-pressed",k);b.textContent=k?"✓":"○";light();}else rerender();});
   $$(".hr.hz",el).forEach(h=>h.onclick=e=>{e.stopPropagation();h.classList.toggle("on");});
   // مراجعة مخبّية: كل نقرة تظهر جزء (الصدر ثم العجز / جزء جزء من الحديث)
-  $$(".pv.hid",el).forEach(r=>r.onclick=()=>{
-    if(!r.classList.contains("hid"))return;
-    const gs=groupsOf(r).filter(g=>!g.classList.contains("on"));
-    if(S.reveal==="full"||gs.length<=1){r.classList.remove("hid");groupsOf(r).forEach(g=>g.classList.add("on"));}
-    else gs[0].classList.add("on");});
+  $$(".pv.hid",el).forEach(r=>r.onclick=()=>{if(r.classList.contains("hid")){setCur(r);revealNext(r);}});
   $$(".w.h",el).forEach(w=>{const f=()=>{
-      const bt=w.closest(".bayt");const prose=bt.classList.contains("hd");
-      if(mLevel>=4||(prose&&mLevel===3)){
-        const gs=groupsOf(bt).map(g=>$$(".w.h",g)).filter(a=>a.length);
-        const all=gs.flat();const next=gs.find(a=>a.some(x=>!x.classList.contains("r")));
-        if(!next)all.forEach(x=>x.classList.remove("r"));                 // يتخبّى من جديد
-        else if(S.reveal==="full")all.forEach(x=>x.classList.add("r"));
-        else next.forEach(x=>x.classList.add("r"));                        // جزء بجزء
-      }else w.classList.toggle("r");};
+      const bt=w.closest(".bayt");const prose=bt.classList.contains("hd");setCur(bt);
+      if(mLevel>=4||(prose&&mLevel===3)){if(!revealNext(bt))hideAll(bt);}   // جزء بجزء، ومبعد يتخبّى من جديد
+      else w.classList.toggle("r");};
     w.onclick=e=>{e.stopPropagation();f();};w.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();f();}};});
 }
+const keysHint=`<p class="note d-only keys" style="margin:8px 0 0"><kbd>←</kbd> ولّا <kbd>مسافة</kbd> تظهر الجزء الجاي · <kbd>→</kbd> تخبّيه · <kbd>↓</kbd> <kbd>↑</kbd> البيت الجاي واللي قبلو</p>`;
 const revealSeg=()=>`<div class="seg" style="flex-wrap:wrap;align-items:center;margin:6px 0 0"><span class="note">كي تضغط على المخبّي:</span><button class="chip rv" data-r="half" aria-pressed="${S.reveal!=="full"}">جزء بجزء (الصدر ثم العجز)</button><button class="chip rv" data-r="full" aria-pressed="${S.reveal==="full"}">كامل مرة وحدة</button></div>`;
 function wireReveal(el,re){$$(".rv",el).forEach(b=>b.onclick=()=>{S.reveal=b.dataset.r;save();re();});}
 /* ---------- التبويبات ---------- */
@@ -504,7 +542,7 @@ function renderMatn(){
     <div class="card cnt"><div><div class="note">عدّاد التكرار</div><div class="big" id="cntN">${S.cnt}<small> / ${S.cntT}</small></div></div>
       <div class="row" style="margin:0;align-items:center"><select id="cntT" class="sel" style="width:auto" aria-label="الهدف">${[5,7,10,15,20,25,30,40,50].map(n=>`<option${n===S.cntT?" selected":""}>${n}</option>`).join("")}</select>
       <button class="btn ghost" id="cnt0">صفّر</button><button class="btn" id="cntP" style="min-width:64px;min-height:44px">+1</button></div></div>
-    <div class="card d-only">${revealSeg()}<p class="note" style="margin:8px 0 0">اضغط على الكلمة المخفية باش تظهر، وعلى الدائرة كي تحفظ ${U2(m)}.</p></div>
+    <div class="card d-only">${revealSeg()}<p class="note" style="margin:8px 0 0">اضغط على الكلمة المخفية باش تظهر، وعلى الدائرة كي تحفظ ${U2(m)}.</p>${keysHint}</div>
   </div></div>`;
   // نعرضو الأبيات بالشوية (50 بـ50) كي تهبط، باش المتون الكبار ما يثقّلوش
   const flat=[];
@@ -663,7 +701,7 @@ function renderToday(){
   const old=act.map(m=>({m,c:oldChunk(m,D,L)})).filter(o=>o.c.vs.length);
   const nRec=rec.reduce((a,o)=>a+o.vs.length,0),nOld=old.reduce((a,o)=>a+o.c.vs.length,0);
   const revBtn=`<button class="btn wide${S.rev[D]?" ok":""} revB">${S.rev[D]?"✓ راجعت اليوم":"راجعت"}</button>`;
-  parts.rec=rec.length?`<div class="card"><h3 class="tt" style="margin-top:0;color:var(--accent)">مراجعة قريبة (آخر 7 أيام)</h3><p class="note" style="margin:0 0 4px">مخبّي: قولو من حفظك، ومبعد اضغط عليه باش يظهر.</p>${revealSeg()}
+  parts.rec=rec.length?`<div class="card"><h3 class="tt" style="margin-top:0;color:var(--accent)">مراجعة قريبة (آخر 7 أيام)</h3><p class="note" style="margin:0 0 4px">مخبّي: قولو من حفظك، ومبعد اضغط عليه باش يظهر.</p>${revealSeg()}${keysHint}
     ${rec.map(o=>`<div class="pl-g"><span class="pill">${esc(o.m.name)}</span></div>${o.vs.map(x=>unitHTML(o.m,x,{hide:true,key:"r"})).join("")}`).join("")}${revBtn}</div>`
     :`<div class="card"><p class="note" style="margin:0">ما فمّاش حاجة حفظتها في آخر 7 أيام.</p></div>`;
   parts.old=old.length?`<div class="card"><h3 class="tt" style="margin-top:0;color:var(--accent)">مراجعة بالدور (القديم)</h3><p class="note" style="margin:0 0 4px">كل المحفوظ القديم يتعاود مرة كل ${S.cycle} أيام مراجعة.</p>
