@@ -12,6 +12,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="حفظ المتون">
 <script>(function(){var m;try{m=localStorage.getItem("zit-theme")}catch(e){}if(m!=="light"&&m!=="dark")m="auto";var d=m==="dark"||(m==="auto"&&window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.setAttribute("data-theme",d?"dark":"light");})();</script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Reem+Kufi:wght@500;600;700&family=Readex+Pro:wght@300;400;500;600&display=swap" rel="stylesheet">
 <style>
@@ -169,11 +170,24 @@ input.sel{margin-bottom:4px}
  .bayt.bv .kn{grid-column:3;grid-row:1 / span 2}
  .bayt.bv.one .vn,.bayt.bv.one .kn{grid-row:1}
 }
+
+#syncDot{margin-inline-start:auto;width:30px;height:30px;border-radius:50%;display:grid;place-items:center;font-size:15px;color:#fff;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.2)}
+#syncDot::after{content:"☁"}#syncDot[data-st=ok]::after{content:"✓"}#syncDot[data-st=busy]::after{content:"…"}#syncDot[data-st=warn]{color:#f3c56b}#syncDot[data-st=warn]::after{content:"!"}
+.topbar{gap:8px}
+.auth{position:fixed;inset:0;z-index:50;background:var(--lattice) center/56px,linear-gradient(160deg,var(--indigo-2),var(--indigo));display:grid;place-items:center;padding:18px;overflow:auto}
+.auth-box{background:var(--card);color:var(--ink);border-radius:20px;padding:20px;width:100%;max-width:380px;box-shadow:0 20px 50px rgba(0,0,0,.25)}
+.auth-h{display:flex;gap:12px;align-items:center;margin-bottom:12px}.auth-h img{border-radius:14px}
+.auth-t{font-family:var(--kufi);font-size:24px;font-weight:600;color:var(--accent)}.auth-s{font-size:12.5px;color:var(--muted)}
+.auth input.sel{font-size:16px;margin:4px 0 8px}
+.lnk{background:none;border:0;color:var(--accent);font:inherit;font-size:14px;cursor:pointer;padding:8px 0;display:block;margin:6px auto 0;text-decoration:underline}
+.auth-guest{border-top:1px dashed var(--line);margin-top:12px;padding-top:6px;text-align:center}
+#toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%) translateY(20px);background:var(--ink);color:var(--card);padding:10px 16px;border-radius:12px;font-size:14px;opacity:0;pointer-events:none;transition:.25s;z-index:60;max-width:90vw;text-align:center}
+#toast.show{opacity:1;transform:translateX(-50%)}
 </style>
 </head>
 <body>
 <div class="wrap">
-<header class="topbar"><div class="ttl">حفظ المتون<small>حفظ ومتابعة ومراجعة</small></div><button class="icon-btn" id="themeBtn" aria-label="المظهر" title="المظهر"><svg viewBox="0 0 24 24" id="themeIco"></svg></button></header>
+<header class="topbar"><div class="ttl">حفظ المتون<small>حفظ ومتابعة ومراجعة</small></div><span id="syncDot" hidden></span><button class="icon-btn" id="themeBtn" aria-label="المظهر" title="المظهر"><svg viewBox="0 0 24 24" id="themeIco"></svg></button></header>
 <div class="pickcard" id="pickcard" hidden>
   <div class="note">الفن</div><div class="seg" id="cats" style="flex-wrap:wrap;margin-top:2px"></div>
   <div class="note">المتن</div><div class="seg" id="mlist" style="flex-wrap:wrap;margin-top:2px;margin-bottom:0"></div>
@@ -229,11 +243,16 @@ const TODAY=()=>ds(new Date());
 const OLD="2000-01-01";
 
 /* ---------- الحالة ---------- */
-const LS="mutun_hifdh_v1";
-let S={k:{},prog:{},log:{},rev:{},rp:{},half:{},rest:[0],cycle:7,cur:"ibnashir",custom:[],cnt:0,cntT:10};
-try{Object.assign(S,JSON.parse(localStorage.getItem(LS)||"{}"));}catch(e){}
-if(!S.init){S.init=1;S.prog={ibnashir:{on:true,from:182,to:290,per:3},jazariyya:{on:true,from:1,to:109,per:2},nawawi:{on:true,from:1,to:42,per:0.5}};}
-const save=()=>{try{localStorage.setItem(LS,JSON.stringify(S));}catch(e){}};
+const LS0="mutun_hifdh_v1";let LS=LS0;
+const fresh=()=>({k:{},prog:{},log:{},rev:{},rp:{},half:{},rest:[0],cycle:7,cur:"ibnashir",custom:[],cnt:0,cntT:10});
+function loadS(key){let o=null;try{o=JSON.parse(localStorage.getItem(key)||"null");}catch(e){}
+  const s=Object.assign(fresh(),o||{});
+  if(!s.init){s.init=1;s.prog={ibnashir:{on:true,from:182,to:290,per:3},jazariyya:{on:true,from:1,to:109,per:2},nawawi:{on:true,from:1,to:42,per:0.5}};}
+  return s;}
+let S=loadS(LS);
+let syncReady=true;   // قبل ما نجيبو نسخة الحساب، ما نعتبروش التبديلات الأوتوماتيكية أحدث منها
+const hasContent=s=>Object.keys(s.k||{}).length>0||(s.custom||[]).length>0||Object.keys(s.log||{}).length>1;
+const save=()=>{if(syncReady)S.updatedAt=Date.now();try{localStorage.setItem(LS,JSON.stringify(S));}catch(e){}if(typeof schedulePush==="function")schedulePush();};
 const known=id=>!!S.k[id];
 
 function allM(){
@@ -670,6 +689,7 @@ function renderLib(){
     <label class="note">المحفوظ القديم يتعاود الكل في:</label>
     <select id="cyc" class="sel">${[3,5,7,10,14,20,30].map(n=>`<option value="${n}"${n===S.cycle?" selected":""}>${n} أيام</option>`).join("")}</select>
     <div class="row"><button class="btn ghost" id="bk">نسخة احتياطية</button><button class="btn ghost" id="addAny">+ زيد نص جديد</button></div>
+    ${acctCard()}
     ${appCard()}
     ${showBk?`<div class="row"><button class="btn" id="bkFile">نزّل ملف النسخة</button><label class="btn ghost" style="cursor:pointer">استرجع من ملف<input type="file" id="bkIn" accept=".json,application/json" hidden></label></div>
     <p class="note" style="margin:8px 0 2px">ولّا انسخ هذا النص وخبّيه (فيه الحفظ والبرنامج والنصوص اللي زدتها). باش ترجعو، الصقو هنا واضغط «استرجع».</p>
@@ -694,12 +714,12 @@ function renderLib(){
   $("#cyc").onchange=e=>{S.cycle=+e.target.value;save();};wireReveal(el,renderLib);
   $("#bk").onclick=()=>{showBk=!showBk;renderLib();};
   $("#addAny").onclick=()=>{addFor={cat:"shiir"};renderLib();};
-  wireApp();
+  wireApp();wireAcct();
   if(showBk){
     $("#bkFile").onclick=()=>{try{const b=new Blob([JSON.stringify(S)],{type:"application/json"});const a=document.createElement("a");a.href=URL.createObjectURL(b);a.download="mutun-backup-"+TODAY()+".json";document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},500);S.lastBk=TODAY();save();$("#bkO").textContent="تنزّل الملف ✓ (في Downloads)";}catch(e){$("#bkO").textContent="ما نجّمش ينزّل الملف هنا — استعمل «انسخ».";}};
     $("#bkIn").onchange=e=>{const f=e.target.files[0];if(!f)return;f.text().then(t=>{$("#bkT").value=t;$("#bkLoad").click();});};
     $("#bkCopy").onclick=()=>{const t=$("#bkT");t.select();try{navigator.clipboard.writeText(t.value).then(()=>{$("#bkO").textContent="تنسخ ✓";},()=>{document.execCommand("copy");$("#bkO").textContent="تنسخ ✓";});}catch(e){document.execCommand("copy");}};
-    $("#bkLoad").onclick=()=>{try{const o=JSON.parse($("#bkT").value);if(!o||typeof o!=="object"||!o.k)throw 0;S=Object.assign({k:{},prog:{},log:{},rev:{},rp:{},half:{},rest:[0],cycle:7,cur:"ibnashir",custom:[],cnt:0,cntT:10},o);Object.keys(UC).forEach(k=>delete UC[k]);save();showBk=false;renderLib();}catch(e){$("#bkO").textContent="النص هذا موش نسخة صحيحة.";}};}
+    $("#bkLoad").onclick=()=>{try{const o=JSON.parse($("#bkT").value);if(!o||typeof o!=="object"||!o.k)throw 0;S=Object.assign(fresh(),o);Object.keys(UC).forEach(k=>delete UC[k]);save();showBk=false;renderLib();}catch(e){$("#bkO").textContent="النص هذا موش نسخة صحيحة.";}};}
 }
 
 /* ---------- ضبط حجم البيت: الصدر والعجز كل واحد في سطر واحد مسوّى ---------- */
@@ -748,6 +768,102 @@ function wireApp(){
   const ib=$("#instB");if(ib)ib.onclick=()=>{installEv.prompt();installEv.userChoice.finally(()=>{installEv=null;renderLib();});};
   const pb=$("#persB");if(pb)pb.onclick=()=>{try{navigator.storage.persist().then(q=>{persisted=q;renderLib();});}catch(e){}};
 }
+/* ---------- الحساب والمزامنة (Supabase) ---------- */
+// نفس مشروع تطبيق القرآن: نفس الحساب، وجدول mutun_state (كل مستخدم يقرا ويكتب كان الصف متاعو)
+const SB_URL="https://vrvpqfchiihovgmlqngl.supabase.co",SB_KEY="sb_publishable_TgH8dqDjyUgw150Pv9_yQg_39_OXj7G";
+const CAN_SYNC=/github\.io$|^localhost$|^127\./.test(location.hostname);
+let sb=null,sbUser=null,pushT=null,pushing=false,syncSt="local",rtChan=null;
+function toast(t){let d=$("#toast");if(!d){d=document.createElement("div");d.id="toast";document.body.appendChild(d);}d.textContent=t;d.className="show";clearTimeout(d._t);d._t=setTimeout(()=>d.className="",3200);}
+function setSync(st){syncSt=st;const d=$("#syncDot");if(!d)return;d.hidden=!sbUser;d.dataset.st=st;
+  d.title={ok:"محفوظ في حسابك",busy:"قاعد يتسجّل…",warn:"ما فمّاش اتصال — يتسجّل كي يرجع"}[st]||"";if(tab==="lib")renderAcctOnly();}
+function schedulePush(){if(!sbUser||!sb||!syncReady)return;clearTimeout(pushT);setSync("busy");pushT=setTimeout(push,1200);}
+async function push(){pushT=null;if(!sbUser||!sb)return;pushing=true;
+  try{const {error}=await sb.from("mutun_state").upsert({user_id:sbUser.id,data:S,updated_at:new Date().toISOString()});pushing=false;
+    if(error)setSync("warn");else if(!pushT)setSync("ok");}catch(e){pushing=false;setSync("warn");}}
+async function pull(){try{const {data,error}=await sb.from("mutun_state").select("data").eq("user_id",sbUser.id).maybeSingle();if(error)return {err:1};return {data:data&&data.data};}catch(e){return {err:1};}}
+function adopt(r){S=Object.assign(fresh(),r);Object.keys(UC).forEach(k=>delete UC[k]);try{localStorage.setItem(LS,JSON.stringify(S));}catch(e){}render();}
+async function startUser(u){
+  sbUser=u;LS=LS0+":"+u.id;syncReady=false;hideAuth();
+  S=loadS(LS);Object.keys(UC).forEach(k=>delete UC[k]);render();setSync("busy");
+  const r=await pull();
+  if(r.err){syncReady=true;setSync("warn");}
+  else if(r.data&&(r.data.updatedAt||0)>(S.updatedAt||0)){adopt(r.data);syncReady=true;setSync("ok");}
+  else{
+    if(!r.data&&!hasContent(S)){const g=loadS(LS0);if(hasContent(g)){S=g;toast("نقلت حفظك من هذا التليفون لحسابك");}}
+    syncReady=true;save();
+  }
+  render();
+  try{if(rtChan)sb.removeChannel(rtChan);
+    rtChan=sb.channel("mutun-"+u.id).on("postgres_changes",{event:"*",schema:"public",table:"mutun_state",filter:"user_id=eq."+u.id},p=>{
+      const d=p.new&&p.new.data;if(d&&(d.updatedAt||0)>(S.updatedAt||0)&&!pushT&&!pushing)adopt(d);}).subscribe();}catch(e){}
+}
+function storedUser(){try{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);
+  if(/^sb-.+-auth-token$/.test(k)){const j=JSON.parse(localStorage.getItem(k)||"null");const u=j&&(j.user||(j.currentSession&&j.currentSession.user));if(u&&u.id)return u;}}}catch(e){}return null;}
+function startOffline(u){sbUser=u;LS=LS0+":"+u.id;syncReady=true;S=loadS(LS);Object.keys(UC).forEach(k=>delete UC[k]);render();setSync("warn");}
+async function resync(){if(!sbUser||!sb)return;if(pushT||pushing)return;const r=await pull();
+  if(!r.err&&r.data&&(r.data.updatedAt||0)>(S.updatedAt||0))adopt(r.data);if(!r.err&&syncSt==="warn")push();}
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)resync();});
+window.addEventListener("online",()=>{if(sbUser)resync();});
+window.addEventListener("offline",()=>{if(sbUser)setSync("warn");});
+async function signOut(){try{await sb.auth.signOut();}catch(e){}try{localStorage.removeItem("mutun-guest");}catch(e){}location.reload();}
+let authMode="login";
+function hideAuth(){const a=$("#auth");if(a)a.remove();}
+function showAuth(mode,msg){
+  authMode=mode||"login";hideAuth();
+  const T={login:["تسجيل الدخول","ادخل"],signup:["حساب جديد","اعمل الحساب"],reset:["نسيت كلمة السر","ابعثلي رابط"],newpass:["كلمة سر جديدة","سجّل كلمة السر"]}[authMode];
+  document.body.insertAdjacentHTML("beforeend",`<div id="auth" class="auth"><form class="auth-box" id="authForm" novalidate>
+    <div class="auth-h"><img src="icons/icon-192.png" alt="" width="56" height="56" onerror="this.remove()"><div><div class="auth-t">حفظ المتون</div><div class="auth-s">نفس الحساب متاع تطبيق مراجعة القرآن</div></div></div>
+    ${authMode==="login"||authMode==="signup"?`<div class="seg"><button type="button" class="chip" data-am="login" aria-pressed="${authMode==="login"}">تسجيل الدخول</button><button type="button" class="chip" data-am="signup" aria-pressed="${authMode==="signup"}">حساب جديد</button></div>`:`<p class="q" style="margin:4px 0 8px">${T[0]}</p>`}
+    ${authMode!=="newpass"?`<label class="note">البريد الإلكتروني<input type="email" id="aEmail" class="sel" autocomplete="email" dir="ltr"></label>`:""}
+    ${authMode!=="reset"?`<label class="note">${authMode==="newpass"?"كلمة السر الجديدة":"كلمة السر"}<input type="password" id="aPass" class="sel" autocomplete="${authMode==="login"?"current-password":"new-password"}" minlength="6" dir="ltr"></label>`:""}
+    <p class="note" id="aMsg" role="status" style="min-height:1.5em;margin:6px 0">${msg?esc(msg):""}</p>
+    <button class="btn" type="submit" id="aGo" style="width:100%;padding:11px">${T[1]}</button>
+    ${authMode==="login"?`<button type="button" class="lnk" data-am="reset">نسيت كلمة السر؟</button>`:authMode!=="signup"?`<button type="button" class="lnk" data-am="login">ارجع لتسجيل الدخول</button>`:""}
+    <div class="auth-guest"><button type="button" class="lnk" id="aGuest">كمّل بلا حساب</button><span class="note">الحفظ يتسجّل على هذا التليفون برك</span></div>
+  </form></div>`);
+  $$("#auth [data-am]").forEach(b=>b.onclick=()=>showAuth(b.dataset.am));
+  $("#aGuest").onclick=()=>{try{localStorage.setItem("mutun-guest","1");}catch(e){}hideAuth();};
+  $("#authForm").onsubmit=async e=>{e.preventDefault();
+    const em=($("#aEmail")||{}).value,pw=($("#aPass")||{}).value,m=$("#aMsg"),go_=$("#aGo");
+    const say=(t,ok)=>{m.textContent=t;m.style.color=ok?"var(--ok)":"var(--bad)";};
+    if(authMode!=="newpass"&&!/^\S+@\S+\.\S+$/.test(em||"")){say("اكتب بريد إلكتروني صحيح");return;}
+    if(authMode!=="reset"&&(!pw||pw.length<6)){say("كلمة السر 6 حروف على الأقل");return;}
+    if(!sb){say("ما فمّاش اتصال بالخادم توّا");return;}
+    go_.disabled=true;say("…",true);const back=location.origin+location.pathname;
+    try{
+      if(authMode==="login"){const {error}=await sb.auth.signInWithPassword({email:em,password:pw});if(error)throw error;}
+      else if(authMode==="signup"){const {data,error}=await sb.auth.signUp({email:em,password:pw,options:{emailRedirectTo:back}});if(error)throw error;
+        if(!data.session){showAuth("login","بعثنالك رسالة تأكيد لـ "+em+". حلّ الرابط اللي فيها، ومبعد ادخل.");return;}}
+      else if(authMode==="reset"){const {error}=await sb.auth.resetPasswordForEmail(em,{redirectTo:back});if(error)throw error;say("بعثنالك رابط في البريد.",true);go_.disabled=false;return;}
+      else if(authMode==="newpass"){const {error}=await sb.auth.updateUser({password:pw});if(error)throw error;hideAuth();toast("تسجّلت كلمة السر الجديدة");}
+    }catch(err){go_.disabled=false;const t=String((err&&err.message)||"");
+      say(/Invalid login/i.test(t)?"البريد ولّا كلمة السر غالطين":/not confirmed/i.test(t)?"أكّد بريدك الأول من الرسالة اللي وصلتك":/already registered|already been registered/i.test(t)?"البريد هذا عندو حساب — ادخل بيه":/rate limit|too many/i.test(t)?"برشا محاولات — استنّى شوية وعاود":/password/i.test(t)?"كلمة السر ضعيفة ولّا قصيرة":"ما نجّمش يتّصل: "+t);}
+  };
+  const f=$(authMode==="newpass"?"#aPass":"#aEmail");if(f)setTimeout(()=>f.focus(),50);
+}
+function acctCard(){
+  if(!CAN_SYNC)return `<div class="note" style="margin-top:12px;border-top:1px dashed var(--line);padding-top:10px"><b>الحساب:</b> يخدم في الموقع (mohamedhelaoui.github.io/mutun)، مش في نسخة Claude.</div>`;
+  if(sbUser)return `<div class="note" id="acctC" style="margin-top:12px;border-top:1px dashed var(--line);padding-top:10px"><b>الحساب:</b> <span dir="ltr">${esc(sbUser.email||"")}</span><br>
+    ${{ok:"✓ الحفظ متسجّل في حسابك",busy:"… قاعد يتسجّل",warn:"⚠ ما فمّاش اتصال — يتسجّل وحدو كي يرجع"}[syncSt]||""}
+    <div class="row" style="margin-top:6px"><button class="btn ghost" id="sOut">اخرج من الحساب</button></div></div>`;
+  return `<div class="note" style="margin-top:12px;border-top:1px dashed var(--line);padding-top:10px"><b>الحساب:</b> مش داخل — الحفظ على هذا التليفون برك.
+    <div class="row" style="margin-top:6px"><button class="btn" id="sIn">ادخل ولّا اعمل حساب</button></div></div>`;
+}
+function wireAcct(){const o=$("#sOut");if(o)o.onclick=()=>{if(o.dataset.c!=="1"){o.dataset.c="1";o.textContent="متأكد؟ اضغط مرة أخرى";return;}signOut();};
+  const i=$("#sIn");if(i)i.onclick=()=>{try{localStorage.removeItem("mutun-guest");}catch(e){}showAuth("login");};}
+function renderAcctOnly(){const c=$("#acctC");if(c){c.outerHTML=acctCard();wireAcct();}}
+async function initDb(){
+  if(!CAN_SYNC)return;
+  try{sb=window.supabase.createClient(SB_URL,SB_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});}catch(e){sb=null;}
+  if(!sb){const u=storedUser();if(u)startOffline(u);return;}
+  sb.auth.onAuthStateChange((ev,sess)=>{
+    if(ev==="PASSWORD_RECOVERY"){showAuth("newpass");return;}
+    if((ev==="SIGNED_IN"||ev==="INITIAL_SESSION")&&sess&&(!sbUser||sbUser.id!==sess.user.id))setTimeout(()=>startUser(sess.user),0);});
+  let session=null;try{session=(await sb.auth.getSession()).data.session;}catch(e){}
+  if(session){if(!sbUser)startUser(session.user);}
+  else if(storedUser()&&!navigator.onLine)startOffline(storedUser());
+  else{let guest=false;try{guest=!!localStorage.getItem("mutun-guest");}catch(e){}if(!guest)showAuth("login");}
+}
 /* ---------- المظهر ---------- */
 (function(){
   const ico={auto:'<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 0 0 17z" fill="currentColor" stroke="none"/>',
@@ -761,6 +877,7 @@ function wireApp(){
   apply();
 })();
 go(tab);
+initDb();
 
 </script>
 </body>
