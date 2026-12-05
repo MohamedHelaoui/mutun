@@ -297,8 +297,9 @@ function unitHTML(m,x,o={}){
 }
 // المجموعات اللي تظهر بالترتيب: الصدر ثم العجز، ولّا أجزاء الحديث
 const groupsOf=bt=>$$(".sh,.aj,.pp",bt);
-function wireUnits(el,rerender){
-  $$(".kn",el).forEach(b=>b.onclick=e=>{e.stopPropagation();const id=b.dataset.id;if(S.k[id])delete S.k[id];else S.k[id]=TODAY();save();rerender();});
+function wireUnits(el,rerender,light){
+  $$(".kn",el).forEach(b=>b.onclick=e=>{e.stopPropagation();const id=b.dataset.id;if(S.k[id])delete S.k[id];else S.k[id]=TODAY();save();
+    if(light){const k=!!S.k[id];b.setAttribute("aria-pressed",k);b.textContent=k?"✓":"○";light();}else rerender();});
   $$(".hr.hz",el).forEach(h=>h.onclick=e=>{e.stopPropagation();h.classList.toggle("on");});
   // مراجعة مخبّية: كل نقرة تظهر جزء (الصدر ثم العجز / جزء جزء من الحديث)
   $$(".pv.hid",el).forEach(r=>r.onclick=()=>{
@@ -351,7 +352,7 @@ function resetView(){mSec=-1;G=null;}
 function catOfCur(){return S.cur.startsWith("__cat:")?S.cur.slice(6):null;}
 
 /* ---------- المتن (حفظ) ---------- */
-let mSec=-1,onlyLeft=false,onlyRange=false;
+let mSec=-1,onlyLeft=false,onlyRange=false,mObs=null;
 function missingCard(m){
   return `<div class="card"><p class="q" style="margin-top:0">نص «${esc(m.name)}» مزال ما تزادش</p>
   <p>ابعثهولي في الشات ونزيدهولك في الـapp، ولّا الصقو انت توّا.</p>
@@ -388,9 +389,10 @@ function renderMatn(){
   <div class="card cnt"><div><div class="note">عدّاد التكرار</div><div class="big" id="cntN">${S.cnt}<small> / ${S.cntT}</small></div></div>
     <div class="row" style="margin:0;align-items:center"><select id="cntT" class="sel" style="width:auto">${[5,7,10,15,20,25,30,40,50].map(n=>`<option${n===S.cntT?" selected":""}>${n}</option>`).join("")}</select>
     <button class="btn ghost" id="cnt0">صفّر</button><button class="btn" id="cntP" style="min-width:70px">+1</button></div></div>`;
-  const groups=m.secs.map((g,gi)=>({g,gi,vs:pool.filter(x=>x.g===gi)})).filter(o=>o.vs.length);
-  h+=groups.length?groups.map(o=>`<div class="card">${m.secs.length>1&&!(m.prose&&o.vs.length===1)?`<h3 class="tt" style="margin-top:0;color:var(--accent)">${esc(o.g.t)}</h3>`:""}${o.vs.map(x=>unitHTML(m,x,{mask:mLevel})).join("")}</div>`).join("")
-    :`<div class="card"><p>حفظت الكل في هذا الاختيار 🎉</p></div>`;
+  // نعرضو الأبيات بالشوية (50 بـ50) كي تهبط، باش المتون الكبار ما يثقّلوش
+  const flat=[];
+  m.secs.forEach((g,gi)=>{const vs=pool.filter(x=>x.g===gi);if(!vs.length)return;flat.push({h:m.secs.length>1&&!(m.prose&&vs.length===1)?g.t:""});vs.forEach(x=>flat.push(x));});
+  h+=flat.length?`<div id="mList"></div><div id="mMore" style="height:1px"></div>`:`<div class="card"><p>حفظت الكل في هذا الاختيار 🎉</p></div>`;
   el.innerHTML=h;
   const ms=$("#msec");if(ms)ms.onchange=e=>{mSec=+e.target.value;renderMatn();};
   $("#oLeft").onclick=()=>{onlyLeft=!onlyLeft;renderMatn();};
@@ -402,6 +404,21 @@ function renderMatn(){
   $("#cntT").onchange=e=>{S.cntT=+e.target.value;save();renderMatn();};
   if(S.cnt>=S.cntT)$("#cntN").classList.add("hit");
   wireUnits(el,renderMatn);
+  const light=()=>{const k1=inSec.filter(x=>known(x.id)).length,k2=all.filter(x=>known(x.id)).length;
+    const mt=el.querySelector(".meta");if(mt)mt.innerHTML=`<span>حفظت <b>${k1}</b> من ${inSec.length} في هذا الاختيار</span><span>المجموع: <b>${k2}</b> / ${all.length}</span>`;
+    const br=el.querySelector(".bar i");if(br)br.style.width=(inSec.length?100*k1/inSec.length:0)+"%";};
+  if(mObs){mObs.disconnect();mObs=null;}
+  if(!flat.length)return;
+  const list=$("#mList");let pos=0,card=null;
+  const flush=html=>{if(!html||!card)return;const tmp=document.createElement("div");tmp.innerHTML=html;wireUnits(tmp,renderMatn,light);const fr=document.createDocumentFragment();while(tmp.firstChild)fr.appendChild(tmp.firstChild);card.appendChild(fr);};
+  const more=()=>{const end=Math.min(flat.length,pos+50);let html="";
+    for(;pos<end;pos++){const it=flat[pos];
+      if(it.h!==undefined){flush(html);html="";card=document.createElement("div");card.className="card";card.innerHTML=it.h?`<h3 class="tt" style="margin-top:0;color:var(--accent)">${esc(it.h)}</h3>`:"";list.appendChild(card);}
+      else html+=unitHTML(m,it,{mask:mLevel});}
+    flush(html);
+    if(pos>=flat.length&&mObs){mObs.disconnect();mObs=null;}};
+  more();
+  if(pos<flat.length){mObs=new IntersectionObserver(es=>{if(es.some(e=>e.isIntersecting))more();},{rootMargin:"1200px 0px"});mObs.observe($("#mMore"));}
 }
 
 /* ---------- التسميع ---------- */
@@ -686,30 +703,30 @@ function renderLib(){
 }
 
 /* ---------- ضبط حجم البيت: الصدر والعجز كل واحد في سطر واحد مسوّى ---------- */
-function fitVerses(){
-  // حجم موحّد في كل كرت (باش الأبيات تجي متساوية)، والبيت الطويل برشا وحدو يصغر أكثر
-  const groups=new Map();
-  $$(".bayt.bv").forEach(bt=>{if(!bt.offsetParent)return;const c=bt.closest(".card")||bt.parentElement;if(!groups.has(c))groups.set(c,[]);groups.get(c).push(bt);});
-  groups.forEach(list=>{
-    const need=list.map(bt=>{bt.classList.remove("wrapv");bt.style.fontSize="";
-      const base=parseFloat(getComputedStyle(bt).fontSize)||23;let r=1;$$(".hm .tx",bt).forEach(t=>t.style.width="");
-      $$(".hm",bt).forEach(h=>{const t=h.firstElementChild;const w=h.clientWidth,sw=t.scrollWidth;if(w&&sw>w)r=Math.min(r,w/sw);});
-      return base*r*0.97;});
-    const base=parseFloat(getComputedStyle(list[0]).fontSize)||23;
-    const uni=Math.min(base,Math.max(17,Math.min(...need)));
-    list.forEach((bt,i)=>{const fs=Math.min(uni,need[i]);
-      if(fs<15){bt.style.fontSize="15px";bt.classList.add("wrapv");}else if(fs<base)bt.style.fontSize=fs.toFixed(1)+"px";});
-    // عرض موحّد للأشطر = عرض أطول شطر في الكرت، باش الفراغات بين الكلمات ما تكبرش برشا
-    const ts=list.filter(bt=>!bt.classList.contains("wrapv")&&!bt.classList.contains("one")).flatMap(bt=>$$(".hm .tx",bt));
-    ts.forEach(t=>{t.style.width="";t.style.display="inline-block";});
-    const nat=ts.map(t=>t.offsetWidth);
-    ts.forEach(t=>t.style.display="");
-    if(ts.length){const col=Math.min(...ts.map(t=>t.parentElement.clientWidth));const W=Math.min(col,Math.max(...nat));
-      ts.forEach(t=>{t.style.width=W+"px";t.style.marginInlineStart="auto";t.style.marginInlineEnd="auto";});}
-  });
+function fitVerses(cards){
+  // نقيسو الكل مرة وحدة (قراءة ثم كتابة) باش ما يتعاودش حساب الصفحة مع كل بيت
+  const groups=[];
+  (cards||new Set($$(".bayt.bv").map(bt=>bt.closest(".card")||bt.parentElement))).forEach(c=>{
+    if(!c||!c.isConnected||!c.offsetParent)return;const list=$$(".bayt.bv",c);if(list.length)groups.push(list);});
+  if(!groups.length)return;
+  const allB=groups.flat();
+  allB.forEach(bt=>{bt.classList.remove("wrapv");bt.style.fontSize="";bt.querySelectorAll(".hm .tx").forEach(t=>t.style.width="");});
+  const base=parseFloat(getComputedStyle(allB[0]).fontSize)||23;
+  const need=new Map();
+  allB.forEach(bt=>{let r=1;bt.querySelectorAll(".hm").forEach(h=>{const w=h.clientWidth,sw=h.firstElementChild.scrollWidth;if(w&&sw>w)r=Math.min(r,w/sw);});need.set(bt,base*r*0.97);});
+  groups.forEach(list=>{const uni=Math.min(base,Math.max(17,Math.min(...list.map(bt=>need.get(bt)))));
+    list.forEach(bt=>{const fs=Math.min(uni,need.get(bt));if(fs<15){bt.style.fontSize="15px";bt.classList.add("wrapv");}else if(fs<base)bt.style.fontSize=fs.toFixed(1)+"px";});});
+  // عرض موحّد للأشطر = عرض أطول شطر في الكرت
+  const per=groups.map(list=>list.filter(bt=>!bt.classList.contains("wrapv")&&!bt.classList.contains("one")).flatMap(bt=>[...bt.querySelectorAll(".hm .tx")]));
+  per.flat().forEach(t=>t.style.display="inline-block");
+  const meas=per.map(ts=>({nat:Math.max(0,...ts.map(t=>t.offsetWidth)),col:Math.min(...ts.map(t=>t.parentElement.clientWidth))}));
+  per.forEach((ts,i)=>{const W=Math.min(meas[i].col,meas[i].nat);ts.forEach(t=>{t.style.display="";if(W>0){t.style.width=W+"px";t.style.marginInlineStart="auto";t.style.marginInlineEnd="auto";}});});
 }
-let fitQ=0;const queueFit=()=>{if(fitQ)return;fitQ=requestAnimationFrame(()=>{fitQ=0;fitVerses();});};
-new MutationObserver(m=>{if(m.some(r=>r.addedNodes.length))queueFit();}).observe(document.querySelector(".wrap"),{childList:true,subtree:true});
+let fitQ=0,fitAll=false;const dirty=new Set();
+const queueFit=c=>{if(c)dirty.add(c);else fitAll=true;if(fitQ)return;fitQ=requestAnimationFrame(()=>{fitQ=0;const cs=fitAll?null:new Set(dirty);fitAll=false;dirty.clear();fitVerses(cs);});};
+new MutationObserver(ms=>{ms.forEach(r=>r.addedNodes.forEach(n=>{if(n.nodeType!==1)return;
+  if(n.classList.contains("bayt")||n.querySelector(".bayt.bv")){const c=n.closest(".card");if(c)queueFit(c);else n.querySelectorAll(".card").forEach(x=>queueFit(x));}}));})
+  .observe(document.querySelector(".wrap"),{childList:true,subtree:true});
 let lastW=0;const ro=new ResizeObserver(()=>{const w=document.querySelector(".wrap").clientWidth;if(w!==lastW){lastW=w;queueFit();}});ro.observe(document.querySelector(".wrap"));
 try{document.fonts.ready.then(queueFit);}catch(e){}
 /* ---------- تطبيق على التليفون (PWA) ---------- */
