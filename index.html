@@ -251,6 +251,11 @@ input.sel{margin-bottom:4px}
 .bayt.cur{background:var(--gold-soft);box-shadow:0 0 0 2px var(--gold-leaf) inset;border-radius:10px}
 kbd{display:inline-block;min-width:20px;padding:0 5px;border:1px solid var(--line);border-bottom-width:2px;border-radius:6px;background:var(--card);font:500 12px "Readex Pro",sans-serif;text-align:center;color:var(--ink)}
 .keys{line-height:2}
+.repc{display:grid;grid-template-columns:auto minmax(40px,1fr) auto auto auto;gap:8px;align-items:center;margin-top:10px;padding:8px 10px;border:1px solid var(--line);border-radius:14px;background:var(--paper)}
+.repc .rpl{display:flex;flex-direction:column;line-height:1.2}.repc .rpn{font-family:var(--kufi);font-size:22px;color:var(--accent)}.repc .rpn small{font-size:13px;color:var(--muted);font-family:"Readex Pro",sans-serif}
+.repc .rpb{height:6px;background:var(--indigo-soft);border-radius:6px;overflow:hidden}.repc .rpb i{display:block;height:100%;background:linear-gradient(90deg,var(--gold-leaf),var(--gold));transition:width .25s}
+.repc .rpt{width:auto;margin:0;padding:6px 8px}.repc .rp0{padding:8px 10px;min-height:44px}.repc .rp1{min-width:64px;min-height:44px;font-size:17px}
+.repc.done{border-color:var(--green);background:var(--green-soft)}.repc.done .rpb i{background:var(--green)}
 </style>
 </head>
 <body>
@@ -340,6 +345,7 @@ function units(m){
 const isProse=(m,x)=>m.prose||(m.secs[x.g]&&m.secs[x.g].p);
 const U1=m=>m.unit||(m.prose?"نص":"بيت"), U2=m=>m.unit2||(m.prose?"النص":"البيت");
 function prog(m){const p=S.prog[m.key];const N=units(m).length;if(!p) return {on:false,from:1,to:N,per:m.prose?1:3};return p;}
+function repOf(m){const p=S.prog[m.key];return p&&p.rep!==undefined?p.rep:10;}
 function rangeU(m){const p=prog(m);return units(m).filter(x=>x.n>=p.from&&x.n<=p.to);}
 
 /* ---------- عرض النص ---------- */
@@ -663,6 +669,11 @@ function eta(m){const left=rangeU(m).filter(x=>!known(x.id)).length;if(!left)ret
   while(guard++<3000){if(!S.rest.includes(pd(d).getDay())){need--;if(need<=0)break;}d=addD(d,1);}return "تكمّل تقريبًا "+fmt(d)+" "+pd(d).getFullYear();}
 function streak(){let d=TODAY(),n=0;const ok=x=>{const L=S.log[x];return S.rev[x]||(L&&Object.keys(L).some(k=>k[0]!=="_"&&L[k].done));};
   if(!ok(d))d=addD(d,-1);while(ok(d)){n++;d=addD(d,-1);}return n;}
+function repBox(m,E){const t=repOf(m),n=E.rep||0,ok=n>=t;
+  return `<div class="repc${ok?" done":""}" data-k="${m.key}"><div class="rpl"><span class="note">التكرار</span><b class="rpn">${n}<small> / ${t}</small></b></div>
+    <div class="rpb"><i style="width:${Math.min(100,100*n/t)}%"></i></div>
+    <select class="sel rpt" aria-label="عدد التكرار">${[3,5,7,10,15,20,25,30,40,50,70,100].map(v=>`<option${v===t?" selected":""}>${v}</option>`).join("")}</select>
+    <button class="btn ghost rp0" aria-label="صفّر">↺</button><button class="btn rp1" aria-label="زيد مرة">+1</button></div>`;}
 function renderToday(){
   const el=$("#today");const D=TODAY();const rest=S.rest.includes(pd(D).getDay());
   const act=activeM();
@@ -694,6 +705,7 @@ function renderToday(){
       return `<div class="card wcard"><div class="whead"><span class="wt">${esc(m.name)}</span><span class="pill">${tag}</span></div>
       ${E.step?`<p class="note" style="margin:0 0 4px">${E.step===1?"اليوم احفظ النص، وغدوة ثبّتو.":"اليوم ثبّت اللي حفظتو البارح."}</p>`:""}
       ${vs.map(x=>unitHTML(m,x,{ctx:true})).join("")}
+      ${repOf(m)?repBox(m,E):`<button class="lnk repOn" data-k="${m.key}" style="margin:6px 0 0">+ زيد عدّاد تكرار</button>`}
       <button class="btn wide${E.done?" ok":""} dn" data-k="${m.key}">${E.done?"✓ كمّلت ورد "+esc(m.name):"حفظت ورد "+esc(m.name)}</button></div>`;}).join("")
       ||`<div class="card"><p style="margin:0">ما فمّاش حفظ جديد — كمّلت البرامج الكل 🎉 بدّل الحدود من المكتبة.</p></div>`;
   }
@@ -727,6 +739,13 @@ function renderToday(){
     else E.n.forEach(id=>{if(E.done){if(!S.k[id])S.k[id]=D;}else if(S.k[id]===D)delete S.k[id];});
     if(E.step===2&&E.done)delete S.half[m.key];
     save();renderToday();});
+  $$(".repc",el).forEach(box=>{const m=getM(box.dataset.k),E=L[m.key];
+    const upd=()=>{const t=repOf(m),n=E.rep||0;box.querySelector(".rpn").innerHTML=`${n}<small> / ${t}</small>`;box.querySelector(".rpb i").style.width=Math.min(100,100*n/t)+"%";
+      const was=box.classList.contains("done");box.classList.toggle("done",n>=t);if(n>=t&&!was)toast("كمّلت "+t+" مرة ✓ — "+m.name);};
+    box.querySelector(".rp1").onclick=()=>{E.rep=(E.rep||0)+1;save();upd();};
+    box.querySelector(".rp0").onclick=()=>{E.rep=0;save();upd();};
+    box.querySelector(".rpt").onchange=e=>{const p=S.prog[m.key]||(S.prog[m.key]=prog(m));p.rep=+e.target.value;save();upd();};});
+  $$(".repOn",el).forEach(b=>b.onclick=()=>{const p=S.prog[b.dataset.k];if(p){p.rep=10;save();renderToday();}});
   $$(".tsb",el).forEach(b=>b.onclick=()=>{tSeg=b.dataset.s;$$(".tsb",el).forEach(x=>x.setAttribute("aria-pressed",x===b));el.querySelector(".tday").dataset.s=tSeg;queueFit();});
   $$(".revB",el).forEach(rb=>rb.onclick=()=>{const on=!S.rev[D];S.rev[D]=on;
     act.forEach(m=>{if(on)S.rp[m.key]=oldChunk(m,D,L).next;else S.rp[m.key]=L._rp[m.key]||0;});save();renderToday();});
@@ -797,6 +816,7 @@ function mCard(m){
      <div class="grid3"><label class="note">من<input type="number" id="pFrom" class="sel" min="1" max="${N}" value="${p.from}"></label>
      <label class="note">إلى<input type="number" id="pTo" class="sel" min="1" max="${N}" value="${p.to}"></label>
      <label class="note">في النهار<select id="pPer" class="sel">${[0.5,1,2,3,4,5,6,8,10,15,20].map(v=>`<option value="${v}"${v===p.per?" selected":""}>${v===0.5?"واحد كل نهارين":v}</option>`).join("")}</select></label></div>
+     <label class="note">تكرار الورد الجديد في النهار<select id="pRep" class="sel">${[0,3,5,7,10,15,20,25,30,40,50,70,100].map(v=>`<option value="${v}"${v===repOf(m)?" selected":""}>${v?v+" مرة":"بلا عدّاد"}</option>`).join("")}</select></label>
      ${m.own||m.added?`<div class="row"><button class="btn ghost" data-edit="${m.key}">بدّل النص</button><button class="btn bad" data-del="${m.key}">احذف النص</button></div>`:""}
    </div>`:""}</div>`;
 }
@@ -859,9 +879,9 @@ function renderLib(){
     const k=b.dataset.del;S.custom=S.custom.filter(x=>x.key!==k);delete S.prog[k];delete UC[k];if(S.cur===k)S.cur="ibnashir";openK=null;save();renderLib();});
   if(openK){const m=getM(openK);const N=units(m).length;const D=TODAY();
     const upd=()=>{const on=$("#pOn").checked;let f=Math.max(1,Math.min(N,+$("#pFrom").value||1)),t=Math.max(f,Math.min(N,+$("#pTo").value||N));
-      S.prog[m.key]={on,from:f,to:t,per:+$("#pPer").value};
-      if(S.log[D]&&S.log[D][m.key]&&!S.log[D][m.key].done)delete S.log[D][m.key];save();renderLib();};
-    ["#pOn","#pFrom","#pTo","#pPer"].forEach(s=>$(s).onchange=upd);
+      S.prog[m.key]={on,from:f,to:t,per:+$("#pPer").value,rep:+$("#pRep").value};
+      if(S.log[D]&&S.log[D][m.key]&&!S.log[D][m.key].done){const r=S.log[D][m.key].rep;delete S.log[D][m.key];if(r)S.log[D][m.key]={...makeNew(m,D,S.rest.includes(pd(D).getDay())),rep:r};}save();renderLib();};
+    ["#pOn","#pFrom","#pTo","#pPer","#pRep"].forEach(s=>$(s).onchange=upd);
 }
   $$(".rd",el).forEach(b=>b.onclick=()=>{const i=+b.dataset.i;S.rest=S.rest.includes(i)?S.rest.filter(x=>x!==i):S.rest.concat(i);
     if(S.rest.length>=7)S.rest=[i];const D=TODAY();if(S.log[D])Object.keys(S.log[D]).forEach(k=>{if(k[0]!=="_"&&!S.log[D][k].done)delete S.log[D][k];});save();renderLib();});
