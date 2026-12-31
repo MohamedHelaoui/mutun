@@ -135,7 +135,7 @@ h3.tt{font-family:var(--kufi);font-weight:600;font-size:18px;margin:20px 0 6px;c
 .pd.ok{background:var(--green);border-color:var(--green);color:#fff}
 .pd.td{box-shadow:0 0 0 2px var(--gold-leaf) inset}
 .pd.sel{outline:2px solid var(--indigo-2);outline-offset:1px}
-.pv.hid .sh .tx,.pv.hid .aj .tx,.pv.hid .pp{filter:blur(7px);user-select:none;transition:filter .2s}.pv.hid .on .tx,.pv.hid .pp.on{filter:none}.hr.hz{filter:blur(5px);cursor:pointer;user-select:none}.hr.hz.on{filter:none}.pp{display:inline}.pn{display:inline-grid;place-items:center;min-width:18px;height:18px;border-radius:9px;background:var(--gold-soft);color:var(--gold);font:600 11px "Readex Pro",sans-serif;margin-inline-end:4px;vertical-align:middle}
+.pv.hid :is(.sh,.aj,.pp):not(.on) .w:not(.heard):not(.miss){filter:blur(7px);user-select:none;transition:filter .2s}.pv.hid .pp:not(.on) .pn{filter:blur(4px)}.hr.hz{filter:blur(5px);cursor:pointer;user-select:none}.hr.hz.on{filter:none}.pp{display:inline}.pn{display:inline-grid;place-items:center;min-width:18px;height:18px;border-radius:9px;background:var(--gold-soft);color:var(--gold);font:600 11px "Readex Pro",sans-serif;margin-inline-end:4px;vertical-align:middle}
 .pv.hid{cursor:pointer}
 .pl-g{margin:10px 0 2px}
 .pwd{text-align:center;font-size:11px;color:var(--muted)}
@@ -259,6 +259,20 @@ kbd{display:inline-block;min-width:20px;padding:0 5px;border:1px solid var(--lin
 .amt{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:2px 0 4px;flex-wrap:wrap}
 .amtb{display:flex;gap:6px}.amtb .btn{min-width:44px;min-height:40px;padding:4px 0;font-size:20px;line-height:1}
 .amtb .btn[disabled]{opacity:.35;cursor:default}
+.w.heard{color:var(--green)!important;border-bottom-color:transparent!important}
+.w.miss{color:var(--amber)!important;border-bottom-color:transparent!important}
+.w.h.r.heard,.w.h.r.miss{border-bottom-color:transparent}
+#tasmiBar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom,0px));z-index:30;display:flex;align-items:center;gap:8px;background:var(--card);border:1px solid var(--line);border-radius:99px;padding:6px 8px 6px 14px;box-shadow:0 8px 30px rgba(10,40,25,.25);max-width:94vw}
+#tasmiBar .tx{font-size:14px;min-width:120px;max-width:50vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#tasmiBar .btn{min-height:40px;padding:6px 14px}
+#tasmiBar .dot{width:12px;height:12px;border-radius:50%;background:var(--muted);flex:none}
+#tasmiBar.live .dot{background:#d9443a;animation:pulse 1.2s infinite}
+@keyframes pulse{50%{opacity:.35;transform:scale(.8)}}
+@media (prefers-reduced-motion:reduce){#tasmiBar.live .dot{animation:none}}
+body[data-tab=matn] #tasmiBar{bottom:calc(150px + env(safe-area-inset-bottom,0px))}
+@media (min-width:1000px){#tasmiBar,body[data-tab=matn] #tasmiBar{bottom:24px;left:calc(50% - 145px)}}
+.chip.mic{flex:none}
+@media (min-width:1000px){.topbar #appsBtn{color:var(--accent);background:var(--paper);border-color:var(--line)}}
 </style>
 </head>
 <body>
@@ -452,11 +466,78 @@ function wireUnits(el,rerender,light){
 const keysHint=`<p class="note d-only keys" style="margin:8px 0 0"><kbd>←</kbd> ولّا <kbd>مسافة</kbd> تظهر الجزء الجاي · <kbd>→</kbd> تخبّيه · <kbd>↓</kbd> <kbd>↑</kbd> البيت الجاي واللي قبلو</p>`;
 const revealSeg=()=>`<div class="seg" style="flex-wrap:wrap;align-items:center;margin:6px 0 0"><span class="note">كي تضغط على المخبّي:</span><button class="chip rv" data-r="half" aria-pressed="${S.reveal!=="full"}">جزء بجزء (الصدر ثم العجز)</button><button class="chip rv" data-r="full" aria-pressed="${S.reveal==="full"}">كامل مرة وحدة</button></div>`;
 function wireReveal(el,re){$$(".rv",el).forEach(b=>b.onclick=()=>{S.reveal=b.dataset.r;save();re();});}
+
+/* ---------- التسميع بالصوت: يسمعك وانت تقرا، ويظهر الكلمات وحدة بوحدة ---------- */
+const Tasmi=(()=>{
+  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  let rec=null,on=false,box=null,cur=null,curWords=[],wi=0,consumed={},misses=0,heardN=0,lastHeard="",restartT=0;
+  const norm=t=>strip(t).replace(/[«»"'“”().،,؛:؟!\-–—…*]/g,"").replace(/[أإآٱ]/g,"ا").replace(/ى/g,"ي").replace(/ة/g,"ه").replace(/ؤ/g,"و").replace(/ئ/g,"ي").replace(/ء/g,"").trim();
+  function lev(a,b){const m=a.length,n=b.length;if(!m)return n;if(!n)return m;let p=Array.from({length:n+1},(_,j)=>j);
+    for(let i=1;i<=m;i++){const c=[i];for(let j=1;j<=n;j++)c[j]=Math.min(p[j]+1,c[j-1]+1,p[j-1]+(a[i-1]===b[j-1]?0:1));p=c;}return p[n];}
+  function same(a,b){if(!a||!b)return false;if(a===b)return true;
+    const strip2=x=>x.replace(/^(و|ف)/,"");if(strip2(a)===strip2(b))return true;
+    const L=Math.max(a.length,b.length);const d=lev(a,b);return L<=3?d<=1&&a[0]===b[0]:d/L<=0.34;}
+  const wordsOf=bt=>$$(".sh .w,.aj .w,.pp .w",bt).filter(w=>norm(w.textContent));
+  function bays(){return $$(".bayt",box).filter(bt=>bt.offsetParent);}
+  function shown(w){return w.classList.contains("r")||w.classList.contains("heard");}
+  function show(w,cls){w.classList.add(cls);if(w.classList.contains("h"))w.classList.add("r");}
+  function finishBayt(bt){if(bt.classList.contains("pv")){groupsOf(bt).forEach(g=>g.classList.add("on"));bt.classList.remove("hid");}}
+  function pick(bt){cur=bt;curWords=bt?wordsOf(bt):[];wi=0;while(wi<curWords.length&&shown(curWords[wi]))wi++;if(bt)setCur(bt,true);}
+  function nextBayt(){const L=bays();const i=L.indexOf(cur);let j=i+1;while(j<L.length&&wordsOf(L[j]).every(shown))j++;
+    if(j<L.length)pick(L[j]);else{status("كمّلت ✓ — "+heardN+" كلمة"+(misses?" · "+misses+" غلطة":""));stop(true);}}
+  function advance(){while(cur&&wi>=curWords.length){finishBayt(cur);nextBayt();}}
+  function feed(word){
+    if(!cur)return;const n=norm(word);if(!n)return;lastHeard=word;
+    for(let k=0;k<3&&wi+k<curWords.length;k++){                 // الكلمة المنتظرة، ولّا كلمة ولّا زوز بعدها (كان الصوت ما تفهمش)
+      const t=norm(curWords[wi+k].textContent),t2=wi+k+1<curWords.length?t+norm(curWords[wi+k+1].textContent):null;
+      if(same(n,t)||(t2&&same(n,t2))){
+        for(let q=0;q<k;q++)show(curWords[wi+q],"miss");        // اللي تفاتو: يظهرو بلون آخر
+        show(curWords[wi+k],"heard");heardN++;wi+=k+1;
+        if(t2&&!same(n,t)&&same(n,t2)){show(curWords[wi],"heard");wi++;}
+        advance();status();return;}
+    }
+    misses++;status();
+  }
+  function onres(e){
+    for(let i=e.resultIndex;i<e.results.length;i++){
+      const r=e.results[i],ws=r[0].transcript.trim().split(/\s+/).filter(Boolean);
+      const done=consumed[i]||0,upto=r.isFinal?ws.length:Math.max(0,ws.length-1);  // آخر كلمة في النتيجة المؤقتة تنجم تتبدّل
+      for(let k=done;k<upto;k++)feed(ws[k]);
+      consumed[i]=Math.max(done,upto);
+    }
+  }
+  function status(msg){
+    let bar=$("#tasmiBar");
+    if(!bar){bar=document.createElement("div");bar.id="tasmiBar";bar.innerHTML=`<span class="dot" aria-hidden="true"></span><span class="tx" role="status"></span><button class="btn ghost" id="tbHint">كلمة</button><button class="btn" id="tbStop">وقّف</button>`;document.body.appendChild(bar);
+      $("#tbStop").onclick=()=>stop();$("#tbHint").onclick=()=>{if(cur&&wi<curWords.length){show(curWords[wi],"miss");wi++;advance();status();}};}
+    bar.classList.toggle("live",on);
+    bar.querySelector(".tx").textContent=msg||(on?(lastHeard?"سمعت: «"+lastHeard+"»":"اقرا… نسمع فيك")+(misses?" · "+misses+" غلطة":""):"");
+  }
+  function startRec(){
+    rec=new SR();rec.lang="ar-SA";rec.continuous=true;rec.interimResults=true;rec.maxAlternatives=1;
+    rec.onresult=onres;
+    rec.onerror=e=>{if(e.error==="not-allowed"||e.error==="service-not-allowed"){status("المتصفح ما خلاّش الميكرو — اسمحلو بالميكرو وعاود");stop(true);}
+      else if(e.error==="network"){status("التسميع يستحق إنترنت");stop(true);}};
+    rec.onend=()=>{consumed={};if(on){clearTimeout(restartT);restartT=setTimeout(()=>{try{startRec();}catch(e){}},250);}};
+    try{rec.start();}catch(e){}
+  }
+  function start(container){
+    if(!SR){toast("المتصفح هذا ما يعرفش يسمع (التسميع بالصوت). جرّب Chrome ولّا Edge على الحاسوب.");return;}
+    if(on)stop();
+    box=container;if(!box)return;misses=0;heardN=0;lastHeard="";consumed={};
+    const L=bays().filter(bt=>!wordsOf(bt).every(shown));if(!L.length){toast("ما فمّاش حاجة مخبّية باش نسمّعها");return;}
+    const c0=curBt&&L.includes(curBt)?curBt:L[0];pick(c0);on=true;status();startRec();
+  }
+  function stop(keepMsg){on=false;clearTimeout(restartT);try{rec&&rec.stop();}catch(e){}rec=null;const bar=$("#tasmiBar");
+    if(bar){bar.classList.remove("live");if(!keepMsg)bar.remove();else setTimeout(()=>{if(!on&&bar.isConnected)bar.remove();},4000);}}
+  document.addEventListener("visibilitychange",()=>{if(document.hidden&&on)stop();});
+  return {start,stop,get on(){return on;},feed};
+})();
 /* ---------- التبويبات ---------- */
 let tab="today";
 try{const t=localStorage.getItem("mutun_tab");if(["today","matn","tasmi","lib"].includes(t))tab=t;}catch(e){}
 const TITLES={today:["برنامج اليوم","ورد جديد ومراجعة قريبة ومراجعة بالدور"],matn:["",""],tasmi:["التسميع","اختبر روحك فيما حفظت"],lib:["المكتبة","المتون حسب الفن، والبرنامج متاع كل متن"]};
-function go(t){tab=t;try{localStorage.setItem("mutun_tab",t);}catch(e){}
+function go(t){if(Tasmi.on)Tasmi.stop();tab=t;try{localStorage.setItem("mutun_tab",t);}catch(e){}
   $$("nav.tabs button").forEach(b=>b.setAttribute("aria-selected",b.dataset.tab===t));
   ["today","matn","tasmi","lib"].forEach(id=>$("#"+id).hidden=id!==t);
   pickOpen=false;document.body.dataset.tab=t;
@@ -542,6 +623,7 @@ function renderMatn(){
     <div class="ctl">${secChips}
       <div class="lvs" role="group" aria-label="الإخفاء"><span class="note">إخفاء:</span>${lvChips}${m.key==="nawawi"?`<button class="chip" id="hR" aria-pressed="${!!S.hideR}">إخفاء السند</button><button class="chip" id="hS" aria-pressed="${!!S.hideS}">إخفاء التخريج</button>`:""}</div>
       <div class="lvs"><button class="chip" id="oLeft" aria-pressed="${onlyLeft}">غير المحفوظ فقط</button>${p.on?`<button class="chip" id="oRange" aria-pressed="${onlyRange}">برنامجي فقط (${p.from}–${p.to})</button>`:""}</div>
+      <div class="lvs"><button class="chip mic" data-scope="matn">🎙 سمّعلي بالصوت</button></div>
       <div class="m-only">${revealSeg()}</div>
     </div>
     <div class="mstat m-only meta"><span>حفظت <b>${kn}</b> من ${inSec.length}${mSec>=0?" في الباب":""}</span><span>المجموع ${kall} / ${all.length}</span></div>
@@ -559,6 +641,7 @@ function renderMatn(){
   h+=(flat.length?`<div id="mList"></div><div id="mMore" style="height:1px"></div>`:`<div class="card"><p>حفظت الكل في هذا الاختيار 🎉</p></div>`)+`</div>`+asideH;
   el.innerHTML=h;
   $$(".sc",el).forEach(b=>b.onclick=()=>{mSec=+b.dataset.g;renderMatn();});
+  $$(".mic",el).forEach(b=>b.onclick=()=>{if(mLevel<3){mLevel=5;renderMatn();}setTimeout(()=>Tasmi.start($("#matn")),60);});
   const scOn=el.querySelector(".sc[aria-pressed=true]");if(scOn&&scOn.scrollIntoView)try{scOn.scrollIntoView({block:"nearest",inline:"center"});}catch(e){}
   $("#oLeft").onclick=()=>{onlyLeft=!onlyLeft;renderMatn();};
   const orr=$("#oRange");if(orr)orr.onclick=()=>{onlyRange=!onlyRange;renderMatn();};
@@ -721,10 +804,10 @@ function renderToday(){
   const old=act.map(m=>({m,c:oldChunk(m,D,L)})).filter(o=>o.c.vs.length);
   const nRec=rec.reduce((a,o)=>a+o.vs.length,0),nOld=old.reduce((a,o)=>a+o.c.vs.length,0);
   const revBtn=`<button class="btn wide${S.rev[D]?" ok":""} revB">${S.rev[D]?"✓ راجعت اليوم":"راجعت"}</button>`;
-  parts.rec=rec.length?`<div class="card"><h3 class="tt" style="margin-top:0;color:var(--accent)">مراجعة قريبة (آخر 7 أيام)</h3><p class="note" style="margin:0 0 4px">مخبّي: قولو من حفظك، ومبعد اضغط عليه باش يظهر.</p>${revealSeg()}${keysHint}
+  parts.rec=rec.length?`<div class="card" id="recCard"><h3 class="tt" style="margin-top:0;color:var(--accent)">مراجعة قريبة (آخر 7 أيام)</h3><button class="chip mic" data-scope="recCard" style="margin-bottom:6px">🎙 سمّعلي بالصوت</button><p class="note" style="margin:0 0 4px">مخبّي: قولو من حفظك، ومبعد اضغط عليه باش يظهر.</p>${revealSeg()}${keysHint}
     ${rec.map(o=>`<div class="pl-g"><span class="pill">${esc(o.m.name)}</span></div>${o.vs.map(x=>unitHTML(o.m,x,{hide:true,key:"r"})).join("")}`).join("")}${revBtn}</div>`
     :`<div class="card"><p class="note" style="margin:0">ما فمّاش حاجة حفظتها في آخر 7 أيام.</p></div>`;
-  parts.old=old.length?`<div class="card"><h3 class="tt" style="margin-top:0;color:var(--accent)">مراجعة بالدور (القديم)</h3><p class="note" style="margin:0 0 4px">كل المحفوظ القديم يتعاود مرة كل ${S.cycle} أيام مراجعة.</p>
+  parts.old=old.length?`<div class="card" id="oldCard"><h3 class="tt" style="margin-top:0;color:var(--accent)">مراجعة بالدور (القديم)</h3><button class="chip mic" data-scope="oldCard" style="margin-bottom:6px">🎙 سمّعلي بالصوت</button><p class="note" style="margin:0 0 4px">كل المحفوظ القديم يتعاود مرة كل ${S.cycle} أيام مراجعة.</p>
     ${old.map(o=>`<div class="pl-g"><span class="pill">${esc(o.m.name)} · ${o.c.vs[0].n}–${o.c.vs[o.c.vs.length-1].n}</span></div>${o.c.vs.map(x=>unitHTML(o.m,x,{hide:true,key:"o"})).join("")}`).join("")}${revBtn}</div>`
     :`<div class="card"><p class="note" style="margin:0">مزال ما عندكش محفوظ قديم (أكثر من 7 أيام).</p></div>`;
   parts.prog=`<div class="card"><div class="meta"><span class="q" style="margin:0">التقدّم</span>${sk?`<span class="pill">🔥 ${sk} ${sk>2&&sk<11?"أيام":"يوم"} متتالية</span>`:""}</div>${progH}
@@ -758,6 +841,7 @@ function renderToday(){
     box.querySelector(".rp0").onclick=()=>{E.rep=0;save();upd();};
     box.querySelector(".rpt").onchange=e=>{const p=S.prog[m.key]||(S.prog[m.key]=prog(m));p.rep=+e.target.value;save();upd();};});
   $$(".repOn",el).forEach(b=>b.onclick=()=>{const p=S.prog[b.dataset.k];if(p){p.rep=10;save();renderToday();}});
+  $$(".mic",el).forEach(b=>b.onclick=()=>Tasmi.start($("#"+b.dataset.scope)));
   $$(".tsb",el).forEach(b=>b.onclick=()=>{tSeg=b.dataset.s;$$(".tsb",el).forEach(x=>x.setAttribute("aria-pressed",x===b));el.querySelector(".tday").dataset.s=tSeg;queueFit();});
   $$(".revB",el).forEach(rb=>rb.onclick=()=>{const on=!S.rev[D];S.rev[D]=on;
     act.forEach(m=>{if(on)S.rp[m.key]=oldChunk(m,D,L).next;else S.rp[m.key]=L._rp[m.key]||0;});save();renderToday();});
@@ -1068,9 +1152,6 @@ $("#swBtn").onclick=()=>{pickOpen=!pickOpen;renderTop();if(pickOpen)renderPick()
 let wasDesk=null;window.addEventListener("resize",()=>{const d=innerWidth>=1000;if(d!==wasDesk){wasDesk=d;renderSide();}});
 go(tab);
 initDb();
-
-</script>
-<script>
 // ---- Umschalter zwischen den Apps / التنقّل بين التطبيقات ----
 (function(){
   const CUR="mutun", L="ar", BASE="https://mohamedhelaoui.github.io/";
@@ -1100,6 +1181,7 @@ initDb();
   document.addEventListener("keydown",e=>{ if(e.key==="Escape") close(true); });
   addEventListener("scroll",()=>close(),{passive:true}); addEventListener("resize",()=>close());
 })();
+
 </script>
 </body>
 </html>
