@@ -623,7 +623,6 @@ function renderMatn(){
     <div class="ctl">${secChips}
       <div class="lvs" role="group" aria-label="الإخفاء"><span class="note">إخفاء:</span>${lvChips}${m.key==="nawawi"?`<button class="chip" id="hR" aria-pressed="${!!S.hideR}">إخفاء السند</button><button class="chip" id="hS" aria-pressed="${!!S.hideS}">إخفاء التخريج</button>`:""}</div>
       <div class="lvs"><button class="chip" id="oLeft" aria-pressed="${onlyLeft}">غير المحفوظ فقط</button>${p.on?`<button class="chip" id="oRange" aria-pressed="${onlyRange}">برنامجي فقط (${p.from}–${p.to})</button>`:""}</div>
-      <div class="lvs"><button class="chip mic" data-scope="matn">🎙 سمّعلي بالصوت</button></div>
       <div class="m-only">${revealSeg()}</div>
     </div>
     <div class="mstat m-only meta"><span>حفظت <b>${kn}</b> من ${inSec.length}${mSec>=0?" في الباب":""}</span><span>المجموع ${kall} / ${all.length}</span></div>
@@ -641,7 +640,6 @@ function renderMatn(){
   h+=(flat.length?`<div id="mList"></div><div id="mMore" style="height:1px"></div>`:`<div class="card"><p>حفظت الكل في هذا الاختيار 🎉</p></div>`)+`</div>`+asideH;
   el.innerHTML=h;
   $$(".sc",el).forEach(b=>b.onclick=()=>{mSec=+b.dataset.g;renderMatn();});
-  $$(".mic",el).forEach(b=>b.onclick=()=>{if(mLevel<3){mLevel=5;renderMatn();}setTimeout(()=>Tasmi.start($("#matn")),60);});
   const scOn=el.querySelector(".sc[aria-pressed=true]");if(scOn&&scOn.scrollIntoView)try{scOn.scrollIntoView({block:"nearest",inline:"center"});}catch(e){}
   $("#oLeft").onclick=()=>{onlyLeft=!onlyLeft;renderMatn();};
   const orr=$("#oRange");if(orr)orr.onclick=()=>{onlyRange=!onlyRange;renderMatn();};
@@ -670,7 +668,7 @@ function renderMatn(){
 }
 
 /* ---------- التسميع ---------- */
-let G=null,gMode="complete",gKnown=true,gSec=-1;
+let G=null,gMode="complete",gKnown=true,gSec=-1,vFrom=0,vN=10;
 function splitProse(x){if(x.a)return [x.s,x.a];const w=x.s.split(" ");const h=Math.ceil(w.length/2);return [w.slice(0,h).join(" "),w.slice(h).join(" ")];}
 const head=(t,n)=>{const w=t.split(" ");return w.length>n?w.slice(0,n).join(" ")+" …":t;};
 function renderTasmi(){
@@ -684,10 +682,22 @@ function renderTasmi(){
   const opts=`<option value="-1"${gSec<0?" selected":""}>الكل</option>`+m.secs.map((g,i)=>`<option value="${i}"${gSec===i?" selected":""}>${esc(g.t)}</option>`).join("");
   let h=`<div class="card"><div class="seg" style="flex-wrap:wrap"><button class="chip gm" data-g="complete" aria-pressed="${gMode==="complete"}">كمّل ${U2(m)}</button>
     <button class="chip gm" data-g="next" aria-pressed="${gMode==="next"}">${U2(m)} الجاي</button>
+    <button class="chip gm" data-g="voice" aria-pressed="${gMode==="voice"}">🎙 بالصوت</button>
     <button class="chip" id="gK" aria-pressed="${gKnown}">المحفوظ فقط</button></div>
     ${m.secs.length>1?`<select id="gsec" class="sel">${opts}</select>`:""}
     ${gKnown&&!anyK?`<p class="note" style="margin:6px 0 0">مزلت ما علّمت حتى شي محفوظ، نختبرك في الكل.</p>`:""}</div>`;
-  if(!G||G.i>=G.list.length){
+  if(gMode==="voice"){
+    // التسميع بالصوت: نخبّيو مجموعة أبيات، وانت تقرا والكلمات تظهر وحدة بوحدة
+    if(vFrom>=scope.length)vFrom=0;
+    const sl=scope.slice(vFrom,vN?vFrom+vN:scope.length);
+    const fromOpts=scope.map((x,i)=>i%5===0||i===vFrom?`<option value="${i}"${i===vFrom?" selected":""}>${x.n}</option>`:"").join("");
+    h+=`<div class="card" id="vCard"><div class="row" style="align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px">
+      <span class="note" style="margin:0">من ${U2(m)}</span><select id="vFrom" class="sel" style="width:auto">${fromOpts}</select>
+      <span class="note" style="margin:0">قدّاش:</span>${[5,10,20,0].map(n=>`<button class="chip vN" data-n="${n}" aria-pressed="${vN===n}">${n||"الكل"}</button>`).join("")}</div>
+      ${sl.length?`<div class="row" style="margin:4px 0 8px"><button class="btn" id="vGo">🎙 ابدأ التسميع</button>${vFrom+sl.length<scope.length?`<button class="btn ghost" id="vNext">اللي بعدهم ⟵</button>`:""}</div>
+      <p class="note" style="margin:0 0 6px">اقرا من حفظك: الكلمة اللي تقولها صحيحة تظهر بالأخضر، واللي تفاتت ولّا طلبتها بـ«كلمة» تظهر بالأصفر.</p>
+      ${sl.map(x=>unitHTML(m,x,{hide:true,key:"v"})).join("")}`:`<p class="note">ما فمّاش ${U2(m)} هنا.</p>`}</div>`;
+  }else if(!G||G.i>=G.list.length){
     const fin=G&&G.i>=G.list.length;
     h+=`<div class="card" style="text-align:center">${fin?`<p class="meta" style="justify-content:center">النتيجة</p><p class="big">${G.score} / ${G.list.length}</p>`:`<p class="q">${gMode==="complete"?"نعطيك البداية وانت تختار التكملة":"نعطيك "+U2(m)+" وانت تختار اللي بعدو"}</p>`}
       <p class="note">الاختيارات الغالطة من نفس الباب باش يكون أصعب.</p>
@@ -714,13 +724,17 @@ function renderTasmi(){
       <div id="gopts">${G.opts.map((o,j)=>`<button class="opt verse" data-j="${j}">${esc(o.t)}</button>`).join("")}</div><div id="gfb"></div></div>`;
   }
   el.innerHTML=h;
-  $$(".gm",el).forEach(b=>b.onclick=()=>{gMode=b.dataset.g;G=null;renderTasmi();});
-  $("#gK").onclick=()=>{gKnown=!gKnown;G=null;renderTasmi();};
-  const gs=$("#gsec");if(gs)gs.onchange=e=>{gSec=+e.target.value;G=null;renderTasmi();};
+  $$(".gm",el).forEach(b=>b.onclick=()=>{if(Tasmi.on)Tasmi.stop();gMode=b.dataset.g;G=null;renderTasmi();});
+  $("#gK").onclick=()=>{gKnown=!gKnown;G=null;vFrom=0;renderTasmi();};
+  const gs=$("#gsec");if(gs)gs.onchange=e=>{gSec=+e.target.value;G=null;vFrom=0;renderTasmi();};
   const st=list=>{G={list,i:0,score:0,wrong:[]};renderTasmi();};
   const b10=$("#g10");if(b10)b10.onclick=()=>st(shuffle(pool).slice(0,10));
   const ba=$("#gAll");if(ba)ba.onclick=()=>st(shuffle(pool));
   const bw=$("#gW");if(bw)bw.onclick=()=>st(shuffle(G.wrong));
+  const vf=$("#vFrom");if(vf)vf.onchange=e=>{vFrom=+e.target.value;renderTasmi();};
+  $$(".vN",el).forEach(b=>b.onclick=()=>{vN=+b.dataset.n;renderTasmi();});
+  const vg=$("#vGo");if(vg)vg.onclick=()=>Tasmi.start($("#vCard"));
+  const vx=$("#vNext");if(vx)vx.onclick=()=>{if(Tasmi.on)Tasmi.stop();vFrom+=vN;renderTasmi();setTimeout(()=>Tasmi.start($("#vCard")),60);};
   const go_=$("#gopts");
   if(go_)$$(".opt",go_).forEach(b=>b.onclick=()=>{
     if(G.done)return;G.done=true;const o=G.opts[+b.dataset.j];const it=G.list[G.i];

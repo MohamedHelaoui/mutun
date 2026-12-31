@@ -1,5 +1,5 @@
 // خدمة العمل بلا إنترنت: الصفحة تتجاب من الشبكة كي تكون متوفّرة (باش التحديثات توصل)، وإلا من الذاكرة
-const CACHE = "mutun-v5";
+const CACHE = "mutun-v6";
 const CORE = ["./", "./index.html", "./manifest.json", "./icons/icon-192.png", "./icons/icon-512.png", "./icons/favicon.png"];
 
 self.addEventListener("install", e => {
